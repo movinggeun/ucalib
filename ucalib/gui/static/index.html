@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ucalib — uncertainty-aware camera calibration</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo">ucalib</span>
+    <span class="tagline">Camera calibration with board bend and per-corner uncertainty</span>
+  </div>
+  <div id="status-chip" class="chip idle">Idle</div>
+</header>
+
+<main class="layout">
+  <aside class="sidebar">
+    <section class="card">
+      <h2>1. Images</h2>
+      <div class="seg" id="mode">
+        <button data-mode="folder" class="active">Image folder</button>
+        <button data-mode="live">Live camera</button>
+      </div>
+      <div id="folder-block">
+        <label>Folder or glob pattern
+          <input id="pattern" type="text" placeholder="/path/to/images  or  C:\shots\*.png">
+        </label>
+        <div class="row">
+          <button id="scan" class="secondary">Scan</button>
+          <span id="file-count" class="muted">no images</span>
+        </div>
+        <label class="small">…or upload files
+          <input id="upload" type="file" multiple accept="image/*">
+        </label>
+      </div>
+      <div id="live-block" class="hidden">
+        <label>Camera (device index, URL, or image sequence like shots/img_%03d.png)
+          <input id="cam-source" type="text" value="0">
+        </label>
+        <div class="grid2">
+          <label>Width (optional)<input id="cam-w" type="number" placeholder="1920"></label>
+          <label>Height (optional)<input id="cam-h" type="number" placeholder="1080"></label>
+        </div>
+        <label>Save captures to (optional; default ~/ucalib_captures/&lt;time&gt;)
+          <input id="cam-dir" type="text" placeholder="">
+        </label>
+        <div class="row">
+          <button id="cam-start" class="secondary">Start camera</button>
+          <button id="cam-stop" class="secondary" disabled>Stop</button>
+          <span id="cam-status" class="muted">off</span>
+        </div>
+        <p class="muted small">Capture at least 4 views (12 or more recommended) in the <b>Live</b> tab, then run the calibration. The pose guide for the next capture appears after the first calibration.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Checkerboard</h2>
+      <div class="grid2">
+        <label>Inner corners (columns)<input id="nx" type="number" value="12" min="3"></label>
+        <label>Inner corners (rows)<input id="ny" type="number" value="9" min="3"></label>
+      </div>
+      <label>Square size [mm]<input id="square" type="number" value="30" step="0.01" min="0.1"></label>
+    </section>
+
+    <section class="card">
+      <h2>3. Camera model</h2>
+      <label>Lens family
+        <select id="family">
+          <option value="BC">Pinhole + Brown-Conrady (k1, k2, p1, p2, k3)</option>
+          <option value="KB">Fisheye, Kannala-Brandt (k1, k2, k3, k4)</option>
+        </select>
+      </label>
+      <label id="circle-row" class="hidden">Valid image circle cx,cy,r [px] (fisheye, optional)
+        <input id="circle" type="text" placeholder="512,512,470">
+      </label>
+      <label>Distortion coefficients
+        <select id="model_selection">
+          <option value="full">All coefficients estimated</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>4. Uncertainty model</h2>
+      <label>Corner covariance
+        <select id="corner_cov">
+          <option value="tensor">Structure tensor M⁻¹ (proposed)</option>
+          <option value="identity">Identity (same weight for every corner)</option>
+        </select>
+      </label>
+      <label class="check"><input id="use_board" type="checkbox" checked> Estimate board bend (12 bend modes + 2 print-scale modes)</label>
+    </section>
+
+    <button id="run" class="primary">Run calibration</button>
+    <div class="progress"><div id="bar"></div></div>
+    <div id="message" class="muted small"></div>
+    <pre id="log" class="log"></pre>
+  </aside>
+
+  <section class="content">
+    <nav class="tabs">
+      <button data-tab="live" id="tab-btn-live" class="hidden">Live</button>
+      <button data-tab="summary" class="active">Summary</button>
+      <button data-tab="images">Images</button>
+      <button data-tab="board">Board bend</button>
+      <button data-tab="uncertainty">Uncertainty</button>
+      <button data-tab="residuals">Residuals</button>
+      <button data-tab="export">Export</button>
+    </nav>
+
+    <div id="tab-live" class="tab">
+      <div class="live-layout">
+        <div>
+          <img id="stream" class="stream" alt="camera preview">
+          <div class="row controls" style="margin-top:8px">
+            <button id="capture" class="primary-inline">Capture frame</button>
+            <label class="check"><input id="auto" type="checkbox"> Auto-capture when aligned with the guide</label>
+            <span id="live-info" class="muted small"></span>
+          </div>
+          <div class="guide">
+            <label>Pose guide (from the last calibration)
+              <select id="guide-select"><option value="">— none —</option></select>
+            </label>
+            <div id="guide-text" class="muted small">Run a calibration to get recommended next poses; the selected one is drawn on the preview as a target outline (orange = move the board, green = aligned).</div>
+          </div>
+        </div>
+        <div>
+          <h3 style="margin-top:0">Captured <span id="cap-count">0</span></h3>
+          <div id="cap-dir" class="muted small"></div>
+          <div id="cap-thumbs" class="cap-thumbs"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-summary" class="tab active">
+      <div id="summary-empty" class="empty">Set up the images and the board on the left, then press <b>Run calibration</b>.</div>
+      <div id="summary" class="hidden">
+        <div class="metrics" id="metrics"></div>
+        <h3>Intrinsic parameters</h3>
+        <table id="params" class="table"></table>
+        <div id="bend-block">
+          <h3>Board bend modes</h3>
+          <p class="muted small">Coefficients are the RMS displacement of each mode over the corner grid. VIF above 10 means the mode is poorly separated from the lens parameters (add more tilted views).</p>
+          <table id="bend" class="table"></table>
+        </div>
+        <div id="warnings"></div>
+        <details><summary>Solver details</summary><pre id="hierarchy" class="pre"></pre></details>
+        <h3>Per-image reprojection RMS</h3>
+        <table id="perimage" class="table"></table>
+      </div>
+    </div>
+
+    <div id="tab-images" class="tab">
+      <div class="img-layout">
+        <div id="thumbs" class="thumbs"></div>
+        <div class="viewer">
+          <div class="row controls">
+            <label>Ellipse scale <input id="ell" type="range" min="1" max="200" value="30"><span id="ell-v">30×</span></label>
+            <label>Residual scale <input id="res" type="range" min="1" max="500" value="100"><span id="res-v">100×</span></label>
+          </div>
+          <div id="img-info" class="muted small">Red dot: detected corner (SB, detected once). Orange ellipse: corner covariance scaled by σ_c, magnified. Green arrow: reprojection residual, magnified.</div>
+          <img id="big" alt="">
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-board" class="tab"><img class="fig" id="fig-board" alt=""></div>
+    <div id="tab-uncertainty" class="tab">
+      <img class="fig" id="fig-mapping_unc" alt="">
+      <img class="fig" id="fig-hist" alt="">
+    </div>
+    <div id="tab-residuals" class="tab">
+      <img class="fig" id="fig-residuals" alt="">
+      <img class="fig" id="fig-coverage" alt="">
+    </div>
+    <div id="tab-export" class="tab">
+      <p>Download the calibration as:</p>
+      <div class="row">
+        <a class="button" href="/api/export/json" download>result.json</a>
+        <a class="button" href="/api/export/yaml" download>camera.yaml (OpenCV FileStorage)</a>
+        <a class="button" href="/api/export/md" download>report.md</a>
+      </div>
+      <h3>Use in OpenCV</h3>
+      <pre id="opencv" class="pre"></pre>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

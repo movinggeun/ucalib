@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ucalib"
+version = "2.0.0"
+description = "Camera intrinsic calibration with board bend and per-corner uncertainty (checkerboard, pinhole and fisheye)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "Donggeun Lee"}]
+dependencies = ["numpy>=1.22", "scipy>=1.8", "opencv-python>=4.6", "matplotlib>=3.5"]
+
+[project.optional-dependencies]
+gui = ["flask>=2.2"]
+test = ["pytest>=7"]
+
+[project.scripts]
+ucalib = "ucalib.cli:main"
+ucalib-gui = "ucalib.gui.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["ucalib*"]
+
+[tool.setuptools.package-data]
+"ucalib" = ["corner_cov.json"]
+"ucalib.gui" = ["static/*"]
