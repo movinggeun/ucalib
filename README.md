@@ -4,7 +4,7 @@ Camera intrinsic calibration from checkerboard images that models the **board be
 uncertainty** together. Pinhole (Brown-Conrady) and fisheye (Kannala-Brandt) cameras.
 
 This repository accompanies the paper *Camera Intrinsic Calibration with Joint Modeling of Board Bend and Corner
-Uncertainty* (submitted to IEEE Transactions on Instrumentation and Measurement).
+Uncertainty* (submitted to IEEE Transactions on Instrumentation and Measurement, Under review).
 
 ## What it does
 
